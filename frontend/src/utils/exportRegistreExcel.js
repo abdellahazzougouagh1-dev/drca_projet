@@ -270,10 +270,10 @@ const generateStyledGenericFallback = ({ title, meta, rows = [], filename, sheet
   triggerBlobDownload(blob, filename.replace(/\.xlsx$/i, '.xls'));
 };
 
-export async function exportRegistreConsultationsExcel({ procedure, exercice, search = '', rows = [] }) {
+export async function exportRegistreConsultationsExcel({ procedure, exercice, search = '', rows = [], filename: requestedFilename }) {
   const safeProc = sanitizeFilenamePart(procedure, 'toutes');
   const safeEx = sanitizeFilenamePart(exercice || new Date().getFullYear());
-  const filename = `Registre_consultations_${safeProc}_${safeEx}.xlsx`;
+  const filename = requestedFilename || `Registre_consultations_${safeProc}_${safeEx}.xlsx`;
 
   try {
     const response = await api.post(

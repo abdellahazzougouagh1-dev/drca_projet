@@ -27,6 +27,28 @@ const ListeConsultations = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const normalizeLabel = (value) => String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[’‘`]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const getConsultationKind = (consultation) => {
+    const mode = normalizeLabel(consultation.mode_engagement);
+    const procedure = normalizeLabel(consultation.type_procedure);
+    const reference = normalizeLabel(`${consultation.numero_consultation || ''} ${consultation.numero_bc || ''}`);
+    if (mode.includes('convention') || mode.includes('contrat')) return 'convention';
+    if (mode === 'ao' || mode === 'aoo' || mode.includes("appel d'offre") || mode.includes('marche')) return 'aoo';
+    if (mode === 'bc' || mode.includes('bon de commande')) return 'bc';
+
+    if (procedure.includes('convention') || procedure.includes('contrat') || reference.includes('conv')) return 'convention';
+    if (procedure === 'ao' || procedure === 'aoo' || procedure.includes("appel d'offre") || procedure.includes('marche')) return 'aoo';
+    if (procedure === 'bc' || procedure.includes('bon de commande') || reference.includes('bc-') || reference.startsWith('bc ')) return 'bc';
+    return 'other';
+  };
+
   // Synchronisation si l'URL change extérieurement
   useEffect(() => {
     const fromUrl = searchParams.get('procedure') || searchParams.get('type');
@@ -91,26 +113,16 @@ const ListeConsultations = () => {
         ]);
 
         const formattedCons = consRes.data.map(c => {
-          const isAo = c.mode_engagement === 'AO' ||
-            c.mode_engagement === "Appel d'offres" ||
-            c.mode_engagement === "Appel d'Offres" ||
-            c.mode_engagement === "Appel d'offre" ||
-            String(c.type_procedure || '').toLowerCase().includes('appel') ||
-            String(c.type_procedure || '').toLowerCase().includes('march');
-
-          const isConv = (c.mode_engagement === 'Convention') ||
-            (c.mode_engagement === 'Contrat') ||
-            String(c.numero_consultation || '').toUpperCase().startsWith('CONV') ||
-            String(c.numero_bc || '').toUpperCase().startsWith('CONV') ||
-            String(c.type_procedure || '').toLowerCase().includes('convention') ||
-            String(c.type_procedure || '').toLowerCase().includes('contrat');
+          const kind = getConsultationKind(c);
+          const isAo = kind === 'aoo';
+          const isConv = kind === 'convention';
 
           const isContrat = isConv && (
             c.mode_engagement === 'Contrat' ||
             String(c.type_budget || '').toLowerCase() === 'fonctionnement'
           );
 
-          const isBc = !isAo && !isConv;
+          const isBc = kind === 'bc';
 
           const matchingAoo = aooRes.data.find(a => 
             (a.num_aoo && c.numero_consultation && a.num_aoo.trim().toLowerCase() === c.numero_consultation.trim().toLowerCase()) ||
@@ -122,7 +134,8 @@ const ListeConsultations = () => {
             targetRoute = matchingAoo ? `/aoos/${matchingAoo.id}` : `/aoos/nouveau?consultation_id=${c.id}`;
           }
 
-          let displayedType = "Bon de commande";
+          let displayedType = c.mode_engagement || c.type_procedure || 'Autre';
+          if (isBc) displayedType = "Bon de commande";
           if (isAo) displayedType = "Appel d'offres";
           else if (isContrat) displayedType = "Contrat";
           else if (isConv) displayedType = "Convention";
@@ -139,6 +152,7 @@ const ListeConsultations = () => {
             is_conv: isConv,
             is_contrat: isContrat,
             is_bc: isBc,
+            is_other: kind === 'other',
             matching_aoo_id: matchingAoo?.id,
             route: targetRoute
           };
@@ -164,6 +178,7 @@ const ListeConsultations = () => {
             is_ao: true,
             is_conv: false,
             is_bc: false,
+            is_other: false,
             route: `/aoos/${a.id}`
           }));
 
@@ -221,6 +236,30 @@ const ListeConsultations = () => {
   const formatCurrency = (value) => {
     return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'MAD' }).format(value).replace('MAD', 'dh');
   };
+
+  const exportExercise = useMemo(() => {
+    const years = [...new Set(displayedConsultations
+      .map(item => String(item.annee || new Date(item.created_at || Date.now()).getFullYear()))
+      .filter(Boolean))];
+    return years.length === 1 ? years[0] : 'TOUS';
+  }, [displayedConsultations]);
+
+  const exportProcedureLabel = {
+    aoo: 'Appels_Offres',
+    bc: 'Bons_Commande',
+    convention: 'Conventions',
+    all: 'Toutes',
+  }[activeFilter];
+
+  const exportRows = useMemo(() => displayedConsultations.map(item => ({
+    reference: item.global_numero || '-',
+    annee: item.annee || new Date(item.created_at || Date.now()).getFullYear(),
+    objet: item.global_objet || '-',
+    mode_engagement: item.global_type || item.mode_engagement || '-',
+    fournisseur: item.fournisseur?.raison_sociale || item.fournisseur_nom || '-',
+    budget_ttc: Number(item.global_budget ?? item.budget?.montant_ttc ?? item.total_estime ?? 0),
+    statut: item.global_statut || '-',
+  })), [displayedConsultations]);
 
   const newConsultationUrl = activeFilter === 'aoo'
     ? '/consultations/nouvelle?mode=AO'
@@ -294,30 +333,6 @@ const ListeConsultations = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <TopNavButtons current="dashboard" />
-            <button
-              type="button"
-              onClick={() => {
-                exportRegistreConsultationsExcel({
-                  procedure: activeFilter,
-                  exercice: '2026',
-                  rows: displayedConsultations.map(c => ({
-                    numero_consultation: c.numero_consultation || '-',
-                    date_consultation: c.date_consultation,
-                    mode_engagement: c.mode_engagement || '-',
-                    objet_consultation: c.objet_consultation || '-',
-                    fournisseur_nom: c.fournisseur?.raison_sociale || '-',
-                    type_budget: c.type_budget || '-',
-                    statut_dossier: c.statut_dossier || '-',
-                    total_estime: c.total_estime || 0,
-                  })),
-                });
-              }}
-              className="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md transition transform active:scale-98 cursor-pointer"
-              title="Télécharger le registre des consultations au format Excel"
-            >
-              <FileSpreadsheet size={17} />
-              <span>Télécharger Excel</span>
-            </button>
             <Link 
               to={newConsultationUrl}
               className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 bg-[#087F5B] hover:bg-[#06694A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-[#087F5B]/20 transition transform active:scale-98 cursor-pointer"
@@ -327,6 +342,24 @@ const ListeConsultations = () => {
             </Link>
           </div>
         </header>
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => exportRegistreConsultationsExcel({
+              procedure: exportProcedureLabel,
+              exercice: exportExercise,
+              search: searchTerm.trim(),
+              rows: exportRows,
+              filename: `Consultations_${exportProcedureLabel}_${exportExercise}.xlsx`,
+            })}
+            className="inline-flex items-center gap-2 px-3.5 py-2 sm:px-4 sm:py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold rounded-xl shadow-md transition transform active:scale-98 cursor-pointer"
+            title="Télécharger au format Excel les consultations actuellement affichées"
+          >
+            <FileSpreadsheet size={17} />
+            <span>Télécharger Excel</span>
+          </button>
+        </div>
 
         {/* Onglets de filtrage par procédure & Barre de recherche */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-xs">
@@ -488,9 +521,13 @@ const ListeConsultations = () => {
                           }`}>
                             {consultation.is_contrat ? 'Contrat' : 'Convention'}
                           </span>
-                        ) : (
+                        ) : consultation.is_bc ? (
                           <span className="inline-block rounded-full bg-[#E7F5EF] border border-[#087F5B]/25 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[#087F5B]">
                             Bon de commande
+                          </span>
+                        ) : (
+                          <span className="inline-block rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                            {consultation.global_type || 'Autre'}
                           </span>
                         )}
                       </td>

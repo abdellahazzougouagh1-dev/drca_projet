@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import { Search, Plus, Eye, Edit2, Trash2, Calendar, DollarSign, FileText, AlertCircle, Loader2, ArrowLeft } from 'lucide-react';
+import { Search, Plus, Eye, Edit2, Trash2, Calendar, DollarSign, FileText, AlertCircle, Loader2, ArrowLeft, LayoutDashboard } from 'lucide-react';
 import TopNavButtons from '../components/TopNavButtons';
 
 const ListeAoo = () => {
@@ -125,6 +125,14 @@ const ListeAoo = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <TopNavButtons current="dashboard" />
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard/appels-offres')}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-emerald-800 transition hover:bg-emerald-100"
+            >
+              <LayoutDashboard size={17} />
+              <span>Dashboard</span>
+            </button>
             <button
               onClick={() => navigate('/aoos/nouveau')}
               className="inline-flex items-center gap-2 px-4 py-2 sm:px-5 sm:py-2.5 bg-[#087F5B] hover:bg-[#06694A] text-white text-xs sm:text-sm font-bold rounded-xl shadow-md shadow-[#087F5B]/20 transition transform active:scale-98 cursor-pointer"

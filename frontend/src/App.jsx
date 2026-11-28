@@ -28,6 +28,9 @@ import DetailsNotification from './pages/DetailsNotification';
 import RegistreOrdonnancements from './pages/RegistreOrdonnancements';
 import SuiviBudgetDirecteur from './pages/SuiviBudgetDirecteur';
 import DashboardDirecteur from './pages/DashboardDirecteur';
+import DashboardAppelOffre from './components/dashboard/DashboardAppelOffre';
+import DashboardBonCommande from './components/dashboard/DashboardBonCommande';
+import DashboardConvention from './components/dashboard/DashboardConvention';
 import { AuthProvider } from './context/AuthContext';
 import LoginModal from './components/LoginModal';
 
@@ -65,6 +68,9 @@ function App() {
               </DirectorRoute>
             }
           />
+          <Route path="/dashboard/appels-offres" element={<ProtectedRoute><DashboardAppelOffre /></ProtectedRoute>} />
+          <Route path="/dashboard/bons-commande" element={<ProtectedRoute><DashboardBonCommande /></ProtectedRoute>} />
+          <Route path="/dashboard/conventions" element={<ProtectedRoute><DashboardConvention /></ProtectedRoute>} />
           <Route
             path="/directeur/suivi-budget"
             element={

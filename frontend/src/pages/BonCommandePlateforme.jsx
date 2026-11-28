@@ -1173,6 +1173,8 @@ const BonCommandePlateforme = () => {
   const [consultationsError, setConsultationsError] = useState('');
   const [consultationSearchTerm, setConsultationSearchTerm] = useState('');
   const [consultationBudget, setConsultationBudget] = useState('Investissement');
+  const [dashboardBudget, setDashboardBudget] = useState('Tous');
+  const [dashboardYear, setDashboardYear] = useState('');
   const consultationsByBudget = useMemo(() => {
     const groups = { Investissement: [], Fonctionnement: [], 'Non renseigné': [] };
     consultationsList.forEach((consultation) => {
@@ -1184,7 +1186,18 @@ const BonCommandePlateforme = () => {
     return groups;
   }, [consultationsList]);
   const budgetConsultations = consultationsByBudget[consultationBudget];
-
+  const dashboardYears = useMemo(() => [...new Set(consultationsList.map((consultation) => String(consultation.annee || consultation.budget?.exercice_budgetaire || consultation.date_consultation?.slice?.(0, 4) || '')).filter(Boolean))].sort((a, b) => b.localeCompare(a)), [consultationsList]);
+  const dashboardBudgetCounts = useMemo(() => ({
+    Tous: consultationsList.length,
+    Investissement: consultationsList.filter((consultation) => String(consultation.type_budget || '').toLowerCase() === 'investissement').length,
+    Fonctionnement: consultationsList.filter((consultation) => String(consultation.type_budget || '').toLowerCase() === 'fonctionnement').length,
+  }), [consultationsList]);
+  const dashboardRows = useMemo(() => consultationsList.filter((consultation) => {
+    const budgetMatch = dashboardBudget === 'Tous' || String(consultation.type_budget || '').toLowerCase() === dashboardBudget.toLowerCase();
+    const year = String(consultation.annee || consultation.budget?.exercice_budgetaire || consultation.date_consultation?.slice?.(0, 4) || '');
+    const yearMatch = !dashboardYear || year === dashboardYear;
+    return budgetMatch && yearMatch;
+  }), [consultationsList, dashboardBudget, dashboardYear]);
   const filteredConsultationsList = useMemo(() => {
     if (!consultationSearchTerm.trim()) return budgetConsultations;
     const term = consultationSearchTerm.toLowerCase().trim();
@@ -3817,8 +3830,7 @@ useEffect(() => {
   const urlPhase = new URLSearchParams(location.search).get('phase');
   const basePath = isConventionRoute ? '/convention' : '/bons-commande';
   if (location.pathname === basePath) {
-    // On base module route, default to consultation phase
-    setActivePhase('consultation');
+    setActivePhase(urlPhase || 'consultation');
     setIsSidebarOpen(false);
   } else if (urlPhase && urlPhase !== activePhase) {
     setActivePhase(urlPhase);
@@ -3898,6 +3910,15 @@ useEffect(() => {
         </div>
 
         <nav className="flex-1 px-3 py-4 overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => { setSelectedDocumentId(null); goToPhase('dashboard'); }}
+            aria-current={activePhase === 'dashboard' ? 'page' : undefined}
+            className={`mb-5 flex w-full items-center gap-3 rounded-xl border px-4 py-3 text-left text-sm font-semibold transition-colors ${activePhase === 'dashboard' ? 'border-emerald-500/30 bg-[#087F5B] text-white shadow-md shadow-[#087F5B]/20' : 'border-white/10 bg-slate-800/70 text-slate-200 hover:bg-slate-700 hover:text-white'}`}
+          >
+            <LayoutDashboard size={18} className="text-emerald-400" />
+            <span>Dashboard</span>
+          </button>
           <p className="px-4 pb-3 pt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Parcours de la {engagementLabelLower}</p>
           <ul className="space-y-1.5">
             {sidebarNav.map((item) => {
@@ -3950,6 +3971,8 @@ useEffect(() => {
                 onClick={() => {
                   if (selectedDocument) {
                     setSelectedDocumentId(null);
+                  } else if (activePhase === 'dashboard') {
+                    goToPhase('consultation');
                   } else if (activePhase === 'registre') {
                     goToPhase('engagement');
                   } else if (phaseIndex > 0) {
@@ -3977,7 +4000,9 @@ useEffect(() => {
                   )}
                 </div>
                 <h1 className="mt-1 text-2xl sm:text-3xl font-semibold text-slate-900 tracking-tight leading-tight">
-                  {activePhase === 'registre'
+                  {activePhase === 'dashboard'
+                    ? `Tableau de bord ${engagementLabel.toLowerCase()}`
+                    : activePhase === 'registre'
                     ? "Registre d'engagement"
                     : `Phase : ${phases.find((p) => p.id === activePhase)?.label}`}
                 </h1>
@@ -3988,7 +4013,7 @@ useEffect(() => {
             </div>
           </div>
 
-          <nav className="bc-phase-steps" aria-label={`Phases de la ${engagementLabelLower}`}>
+          {activePhase !== 'dashboard' && <nav className="bc-phase-steps" aria-label={`Phases de la ${engagementLabelLower}`}>
             {phases.map((phase, index) => (
               <button key={phase.id} type="button" aria-current={activePhase === phase.id ? 'step' : undefined}
                 onClick={() => { setSelectedDocumentId(null); goToPhase(phase.id); }}>
@@ -3997,7 +4022,7 @@ useEffect(() => {
                 <ArrowRight size={16} aria-hidden="true" />
               </button>
             ))}
-          </nav>
+          </nav>}
 
           {message && (
             <Alert className="flex items-center gap-3 rounded-2xl border-blue-200 bg-blue-50 text-blue-800 shadow-sm animate-fadeIn">
@@ -4010,6 +4035,24 @@ useEffect(() => {
               <AlertCircle size={20} />
               <AlertDescription className="font-semibold">{error}</AlertDescription>
             </Alert>
+          )}
+
+          {activePhase === 'dashboard' && !selectedDocument && (
+            <section className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
+                <div className="flex flex-wrap gap-2">
+                  {['Tous', 'Investissement', 'Fonctionnement'].map((budget) => <button key={budget} type="button" onClick={() => setDashboardBudget(budget)} className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-semibold transition ${dashboardBudget === budget ? 'border-emerald-700 bg-emerald-50 text-emerald-800 shadow-sm' : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300'}`}><span>{budget === 'Tous' ? 'Toutes les consultations' : budget}</span><span className={`rounded-md px-1.5 py-0.5 text-xs ${dashboardBudget === budget ? 'bg-white text-emerald-800' : 'bg-slate-100 text-slate-500'}`}>{dashboardBudgetCounts[budget]}</span></button>)}
+                </div>
+                <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-500"><Calendar size={16} className="text-blue-600" /><span className="text-xs font-semibold">Exercice</span><select value={dashboardYear} onChange={(event) => setDashboardYear(event.target.value)} className="bg-transparent py-1 text-sm font-semibold text-slate-800 outline-none"><option value="">Toutes les années</option>{dashboardYears.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+              </div>
+
+              <div className="w-full">
+                <article className="w-full overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-white to-emerald-50/60 p-4 sm:p-5"><div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-emerald-100 text-emerald-700"><ClipboardList size={16} /></span><h3 className="font-bold text-slate-900">Suivi individuel</h3></div><p className="mt-1.5 text-xs text-slate-500">{dashboardRows.length} dossier(s) selon les filtres actifs.</p></div><label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-slate-500 shadow-sm"><Search size={15} /><input value={consultationSearchTerm} onChange={(event) => setConsultationSearchTerm(event.target.value)} placeholder="Référence ou objet" className="w-40 text-sm outline-none" /></label></div>
+                  {consultationsLoading ? <div className="p-10 text-center text-sm text-slate-500"><Loader2 className="mr-2 inline animate-spin" size={17} />Chargement des dossiers…</div> : consultationsError ? <p className="p-6 text-sm font-medium text-rose-700">{consultationsError}</p> : <div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-[#eef7f3] text-[10px] font-bold uppercase tracking-wider text-emerald-900"><tr><th className="whitespace-nowrap px-4 py-3">Référence</th><th className="px-4 py-3">Objet</th><th className="px-4 py-3">Fournisseur / partenaire</th><th className="whitespace-nowrap px-4 py-3">Date</th><th className="whitespace-nowrap px-4 py-3">Date limite</th><th className="px-4 py-3 text-right">Montant</th><th className="px-4 py-3">Phase / statut</th><th className="px-4 py-3">Action</th></tr></thead><tbody className="divide-y divide-slate-100">{dashboardRows.filter((consultation) => `${consultation.numero_bc || ''} ${consultation.numero_consultation || ''} ${consultation.objet_consultation || ''} ${consultation.statut_dossier || ''}`.toLocaleLowerCase('fr').includes(consultationSearchTerm.trim().toLocaleLowerCase('fr'))).map((consultation) => { const amount = consultation.montant_engager_neuf ?? consultation.budget?.montant_ttc ?? consultation.budget?.montant_estimatif_ht; const rowDate = consultation.date_consultation || consultation.created_at; return <tr key={consultation.id} className="group transition-colors odd:bg-white even:bg-slate-50/40 hover:bg-emerald-50"><td className="whitespace-nowrap px-4 py-3 font-semibold text-blue-800">{consultation.numero_bc || consultation.numero_consultation || '—'}</td><td className="max-w-sm truncate px-4 py-3 text-slate-800" title={consultation.objet_consultation}>{consultation.objet_consultation || '—'}</td><td className="px-4 py-3 text-slate-700">{consultation.fournisseur?.raison_sociale || consultation.fournisseur?.nom || '—'}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{rowDate ? new Date(rowDate).toLocaleDateString('fr-FR') : '—'}</td><td className="whitespace-nowrap px-4 py-3 text-slate-600">{consultation.date_limite_devis ? new Date(consultation.date_limite_devis).toLocaleDateString('fr-FR') : '—'}</td><td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-800">{amount === null || amount === undefined ? '—' : `${Number(amount).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} DH`}</td><td className="px-4 py-3"><span className="inline-flex rounded-full border border-blue-100 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700">{consultation.statut_dossier || 'Non renseigné'}</span></td><td className="px-4 py-3"><button type="button" onClick={() => { selectConsultation(consultation); goToPhase('consultation'); }} className="rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 shadow-sm transition group-hover:border-emerald-300 hover:bg-emerald-700 hover:text-white">Ouvrir</button></td></tr>; })}</tbody></table></div>}
+                </article>
+              </div>
+            </section>
           )}
 
           {activePhase === 'registre' && !selectedDocument && (
