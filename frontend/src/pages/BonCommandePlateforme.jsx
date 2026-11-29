@@ -1030,6 +1030,9 @@ const BonCommandePlateforme = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isConventionRoute = location.pathname.toLowerCase().startsWith('/convention');
+  const draftType = isConventionRoute ? 'convention' : 'bon_commande';
+  const resumeDraftRequested = new URLSearchParams(location.search).get('resumeDraft') === '1';
+  const [draftRestoreReady, setDraftRestoreReady] = useState(!resumeDraftRequested);
   const isConventionConsultation = (consultation) => {
     const mode = String(consultation?.mode_engagement || '').trim().toLowerCase();
     const ref = String(consultation?.numero_consultation || consultation?.numero_bc || '').toUpperCase();
@@ -1125,6 +1128,7 @@ const BonCommandePlateforme = () => {
   }, [savedConsultation]);
 
   useEffect(() => {
+    if (resumeDraftRequested) return;
     if (savedConsultation?.prestations && Array.isArray(savedConsultation.prestations) && savedConsultation.prestations.length > 0) {
       setPrestations(savedConsultation.prestations.map((p) => ({
         id: p.id,
@@ -1151,6 +1155,24 @@ const BonCommandePlateforme = () => {
       localStorage.removeItem('drca_selected_doc_id');
     }
   }, [selectedDocumentId]);
+
+  useEffect(() => {
+    if (!draftRestoreReady) return undefined;
+    const hasWork = Boolean(
+      savedConsultation?.id || formData.numero_consultation || formData.objet_consultation
+      || Object.values(documentForms).some((fields) => fields && Object.values(fields).some((value) => value !== '' && value !== null && value !== undefined && (!Array.isArray(value) || value.length > 0)))
+    );
+    if (!hasWork) return undefined;
+    const timer = window.setTimeout(() => {
+      api.put(`/workflow-drafts/${draftType}`, {
+        entity_id: savedConsultation?.id ? String(savedConsultation.id) : null,
+        phase: selectedDocumentId || activePhase,
+        reference: savedConsultation?.numero_consultation || formData.numero_consultation || formData.objet_consultation || 'Nouveau dossier',
+        data: { formData, prestations, documentForms, activePhase, selectedDocumentId, savedConsultation },
+      }).catch((error) => console.warn('Sauvegarde du brouillon impossible.', error));
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [draftRestoreReady, draftType, savedConsultation, formData, prestations, documentForms, activePhase, selectedDocumentId]);
 
   useEffect(() => {
     const fetchFournisseurs = async () => {
@@ -1333,6 +1355,26 @@ const BonCommandePlateforme = () => {
         setConsultationsError('');
 
         const searchParams = new URLSearchParams(location.search);
+        if (searchParams.get('resumeDraft') === '1') {
+          try {
+            const draftResponse = await api.get(`/workflow-drafts/${draftType}`);
+            const draft = draftResponse.data;
+            if (draft?.data) {
+              if (draft.data.formData) setFormData(draft.data.formData);
+              if (Array.isArray(draft.data.prestations)) setPrestations(draft.data.prestations);
+              if (draft.data.documentForms) setDocumentForms(draft.data.documentForms);
+              if (draft.data.activePhase) setActivePhase(draft.data.activePhase);
+              if (draft.data.selectedDocumentId) setSelectedDocumentId(draft.data.selectedDocumentId);
+              const saved = sorted.find((item) => String(item.id) === String(draft.entity_id)) || draft.data.savedConsultation;
+              if (saved) setSavedConsultation(saved);
+            }
+          } catch (error) {
+            console.warn('Impossible de restaurer le brouillon de la procédure.', error);
+          } finally {
+            setDraftRestoreReady(true);
+          }
+          return;
+        }
         const urlConsultationId = searchParams.get('consultation_id') || searchParams.get('consultationId');
         const targetId = location.state?.autoSelectId || urlConsultationId || localStorage.getItem('drca_selected_consultation_id');
         const targetEditId = location.state?.autoEditId || (searchParams.get('edit') === '1' ? urlConsultationId : null);
@@ -1364,7 +1406,7 @@ const BonCommandePlateforme = () => {
   // Sync activePhase with URL query param on mount / URL change
     fetchConsultations();
     fetchMembresCatalog();
-  }, [location.state, location.search]);
+  }, [location.state, location.search, location.pathname, draftType]);
 
   const handleQuickMembreSubmit = async (e) => {
     e.preventDefault();
@@ -3254,6 +3296,12 @@ const BonCommandePlateforme = () => {
 
       const consultationResponse = await api.post('/consultations', payload);
       const consultation = consultationResponse.data;
+      setSavedConsultation(consultation);
+      await api.put(`/workflow-drafts/${draftType}`, {
+        entity_id: String(consultation.id), phase: selectedDocumentId || activePhase,
+        reference: consultation.numero_consultation || formData.numero_consultation || formData.objet_consultation,
+        data: { formData, prestations, documentForms, activePhase, selectedDocumentId, savedConsultation: consultation },
+      }).catch(() => {});
 
       const cleanPrestations = prestations
         .filter((line) => line.designation.trim())

@@ -41,7 +41,7 @@ class OrdonnancementController extends Controller
         }
 
         if ($request->filled('type_procedure') && $request->type_procedure !== 'TOUS') {
-            $query->where('type_procedure', $request->type_procedure);
+            $query->whereRaw('LOWER(TRIM(type_procedure)) = ?', [mb_strtolower(trim((string) $request->type_procedure))]);
         }
 
         if ($request->filled('search')) {
@@ -256,9 +256,13 @@ class OrdonnancementController extends Controller
                 ?: ($consultation->date_consultation ?: $consultation->created_at?->format('Y-m-d'))));
 
             $refBc = $consultation->numero_bc ?: ($consultation->numero_consultation ?: "BC #{$consultation->id}");
-            $typeProcBc = (stripos((string)$refBc, 'CONV') !== false || stripos((string)($consultation->type_consultation ?? ''), 'conv') !== false)
-                ? 'Convention'
-                : 'Bon de commande';
+            $modeEngagement = mb_strtolower(trim((string) ($consultation->mode_engagement ?? '')));
+            $typeProcBc = (
+                stripos((string) $refBc, 'CONV') !== false
+                || str_contains($modeEngagement, 'convention')
+                || str_contains($modeEngagement, 'contrat')
+                || str_contains(mb_strtolower((string) ($consultation->type_consultation ?? '')), 'conv')
+            ) ? 'Convention' : 'Bon de commande';
 
             $disponibles[] = [
                 'type_source' => 'consultation_liquidation',

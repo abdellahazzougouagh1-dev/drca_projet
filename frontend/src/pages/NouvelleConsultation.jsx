@@ -51,8 +51,36 @@ const NouvelleConsultation = () => {
     montant_estimatif_ht: 0,
     tva: 20,
   });
+  const resumeDraftRequested = searchParams.get('resumeDraft') === '1';
+  const [draftRestoreReady, setDraftRestoreReady] = useState(!resumeDraftRequested);
 
   const [montantTTC, setMontantTTC] = useState(0);
+
+  useEffect(() => {
+    if (!resumeDraftRequested) return undefined;
+    let active = true;
+    api.get('/workflow-drafts/consultation')
+      .then(({ data: draft }) => {
+        if (active && draft?.data?.formData) setFormData(draft.data.formData);
+      })
+      .catch(() => {})
+      .finally(() => { if (active) setDraftRestoreReady(true); });
+    return () => { active = false; };
+  }, [resumeDraftRequested]);
+
+  useEffect(() => {
+    if (!draftRestoreReady) return undefined;
+    const hasWork = Boolean(formData.objet_consultation || formData.intitule || formData.numero_consultation || formData.montant_estimatif_ht);
+    if (!hasWork) return undefined;
+    const timer = window.setTimeout(() => {
+      api.put('/workflow-drafts/consultation', {
+        phase: 'Informations générales',
+        reference: formData.numero_consultation || formData.objet_consultation || 'Nouvelle consultation',
+        data: { formData },
+      }).catch((saveError) => console.warn('Sauvegarde du brouillon impossible.', saveError));
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [draftRestoreReady, formData]);
 
   // Gestion du choix depuis la nomenclature officielle
   const handleNomenclatureSelect = (ligne) => {
@@ -248,6 +276,7 @@ const NouvelleConsultation = () => {
         type_prestation: formData.intitule || formData.type_prestation || formData.objet_consultation,
       };
       const response = await api.post('/consultations', payload);
+      await api.delete('/workflow-drafts/consultation').catch(() => {});
       const created = response.data;
       setSuccess(true);
       setTimeout(() => {

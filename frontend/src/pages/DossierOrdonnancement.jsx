@@ -740,7 +740,7 @@ export default function DossierOrdonnancement() {
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer"
               >
                 <Plus size={16} />
-                + Ajouter un ordre de paiement
+                Ajouter un ordre de paiement
               </button>
             </div>
 

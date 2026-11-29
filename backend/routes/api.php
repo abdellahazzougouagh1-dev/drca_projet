@@ -17,6 +17,11 @@ Route::post('/forgot-password', [\App\Http\Controllers\Api\PasswordResetControll
 Route::post('/reset-password', [\App\Http\Controllers\Api\PasswordResetController::class, 'reset'])->middleware('throttle:10,1');
 
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/workflow-drafts', [\App\Http\Controllers\Api\WorkflowDraftController::class, 'index']);
+    Route::get('/workflow-drafts/{type}', [\App\Http\Controllers\Api\WorkflowDraftController::class, 'show']);
+    Route::put('/workflow-drafts/{type}', [\App\Http\Controllers\Api\WorkflowDraftController::class, 'save']);
+    Route::delete('/workflow-drafts/{type}', [\App\Http\Controllers\Api\WorkflowDraftController::class, 'destroy']);
+
     Route::get('/user', function (Request $request) {
         return $request->user();
     });

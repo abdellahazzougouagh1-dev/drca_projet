@@ -25,6 +25,7 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
   };
 
   const [modalProcedureFilter, setModalProcedureFilter] = useState(() => normalizeProcedure(defaultProcedure));
+  const isProcedureLocked = Boolean(defaultProcedure && normalizeProcedure(defaultProcedure) !== 'TOUS');
   const [selectedDispoKey, setSelectedDispoKey] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -209,7 +210,9 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
   const fetchDisponibles = async () => {
     try {
       setLoadingDispos(true);
-      const res = await api.get('/ordonnancements/liquidations-disponibles');
+      const procedure = normalizeProcedure(defaultProcedure);
+      const params = procedure !== 'TOUS' ? { type_procedure: procedure } : {};
+      const res = await api.get('/ordonnancements/liquidations-disponibles', { params });
       setLiquidationsDispo(res.data.data || []);
     } catch (err) {
       console.error('Erreur chargement liquidations disponibles:', err);
@@ -654,7 +657,7 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
 
                     {/* Filtres par procédure (Appel d'offres / Bon de commande / Convention) */}
                     <div className="flex flex-wrap items-center gap-1.5 p-1 bg-white rounded-xl border border-blue-200 shadow-2xs">
-                      <button
+                      {(!isProcedureLocked || modalProcedureFilter === 'Marché') && <button
                         type="button"
                         onClick={() => {
                           setModalProcedureFilter('Marché');
@@ -668,9 +671,9 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
                       >
                         <FileText size={13} />
                         <span>Appels d’offres ({aooCount})</span>
-                      </button>
+                      </button>}
 
-                      <button
+                      {(!isProcedureLocked || modalProcedureFilter === 'Bon de commande') && <button
                         type="button"
                         onClick={() => {
                           setModalProcedureFilter('Bon de commande');
@@ -684,9 +687,9 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
                       >
                         <Receipt size={13} />
                         <span>Bons de commande ({bcCount})</span>
-                      </button>
+                      </button>}
 
-                      {convCount > 0 && (
+                      {convCount > 0 && (!isProcedureLocked || modalProcedureFilter === 'Convention') && (
                         <button
                           type="button"
                           onClick={() => {
@@ -704,7 +707,7 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
                         </button>
                       )}
 
-                      <button
+                      {!isProcedureLocked && <button
                         type="button"
                         onClick={() => {
                           setModalProcedureFilter('TOUS');
@@ -716,7 +719,7 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
                         }`}
                       >
                         Toutes ({liquidationsDispo.length})
-                      </button>
+                      </button>}
                     </div>
                   </div>
 
@@ -1128,7 +1131,7 @@ export default function ModalNouveauOrdonnancement({ isOpen, onClose, onSuccess,
                     className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer"
                   >
                     <Plus size={16} />
-                    + Ajouter un paiement
+                    Ajouter un paiement
                   </button>
                 </div>
 

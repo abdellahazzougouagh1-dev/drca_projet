@@ -1080,7 +1080,7 @@ export default function NouvelleNotification() {
                                 onClick={() => addCreditEngagement(l.id)}
                                 className="text-xs font-bold bg-emerald-100 text-emerald-800 px-3 py-1.5 rounded-lg flex items-center gap-1.5 hover:bg-emerald-200 transition"
                               >
-                                <Plus size={14} /> + Ajouter crédit d&apos;engagement
+                                <Plus size={14} /> Ajouter crédit d&apos;engagement
                               </button>
                             </div>
 
@@ -1138,7 +1138,7 @@ export default function NouvelleNotification() {
                               onClick={() => addCreditNeuf(l.id)}
                               className="text-xs font-bold bg-emerald-100 text-emerald-800 px-3 py-1.5 rounded-lg flex items-center gap-1.5 hover:bg-emerald-200 transition"
                             >
-                              <Plus size={14} /> + Ajouter crédit neuf
+                              <Plus size={14} /> Ajouter crédit neuf
                             </button>
                           </div>
 
@@ -1238,7 +1238,7 @@ export default function NouvelleNotification() {
                             onClick={() => addDiminution(l.id)}
                             className="text-xs font-bold bg-amber-100 text-amber-800 px-3 py-1.5 rounded-lg flex items-center gap-1.5 hover:bg-amber-200 transition"
                           >
-                            <Plus size={14} /> + Ajouter diminution
+                            <Plus size={14} /> Ajouter diminution
                           </button>
                         </div>
 
@@ -1360,7 +1360,7 @@ export default function NouvelleNotification() {
                 onClick={() => addLigneWithType(typeBudget)}
                 className="text-xs font-bold bg-[#1e40af] text-white px-5 py-3 rounded-xl flex items-center gap-2 hover:bg-[#1e3a8a] transition shadow-xs"
               >
-                <Plus size={16} /> + Ajouter une Ligne Budgétaire
+                <Plus size={16} /> Ajouter une Ligne Budgétaire
               </button>
             </div>
           </section>

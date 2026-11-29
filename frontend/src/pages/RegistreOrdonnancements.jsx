@@ -1,6 +1,6 @@
 import RegistreScroll from '../components/RegistreScroll';
 import { exportRegistreOrdonnancementExcel } from '../utils/exportRegistreExcel';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { 
   Search, Filter, Plus, Eye, Printer, Trash2, 
@@ -17,7 +17,9 @@ export default function RegistreOrdonnancements() {
   const navigate = useNavigate();
   const location = useLocation();
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
-  const initialProcParam = location.state?.procedure || searchParams.get('procedure');
+  // The URL is the canonical filter. A stale router state must not override it.
+  const initialProcParam = searchParams.get('procedure') || location.state?.procedure;
+  const isProcedureScoped = Boolean(initialProcParam);
 
   const normalizeProcedure = (p) => {
     if (!p) return 'TOUS';
@@ -37,13 +39,21 @@ export default function RegistreOrdonnancements() {
   const [searchTerm, setSearchTerm] = useState('');
   const [statutFilter, setStatutFilter] = useState('TOUS');
   const [procedureFilter, setProcedureFilter] = useState(() => normalizeProcedure(initialProcParam));
+  const fetchRequestRef = useRef(0);
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
-    if (initialProcParam) {
-      setProcedureFilter(normalizeProcedure(initialProcParam));
-    }
+    setProcedureFilter(normalizeProcedure(initialProcParam));
   }, [initialProcParam]);
+
+  const changeProcedureFilter = (procedure) => {
+    const normalized = normalizeProcedure(procedure);
+    setProcedureFilter(normalized);
+    const params = new URLSearchParams(location.search);
+    if (normalized === 'TOUS') params.delete('procedure');
+    else params.set('procedure', normalized);
+    navigate(`${location.pathname}${params.toString() ? `?${params.toString()}` : ''}`, { replace: true, state: null });
+  };
 
   // Modals
   const [modalCreateOpen, setModalCreateOpen] = useState(false);
@@ -55,6 +65,7 @@ export default function RegistreOrdonnancements() {
   }, [exercice, statutFilter, procedureFilter]);
 
   const fetchRegistre = async () => {
+    const requestId = ++fetchRequestRef.current;
     try {
       setLoading(true);
       setError('');
@@ -64,12 +75,12 @@ export default function RegistreOrdonnancements() {
       if (procedureFilter && procedureFilter !== 'TOUS') params.type_procedure = procedureFilter;
 
       const res = await api.get('/ordonnancements', { params });
-      setOrdonnancements(res.data.data || []);
+      if (requestId === fetchRequestRef.current) setOrdonnancements(res.data.data || []);
     } catch (err) {
       console.error('Erreur chargement registre ordonnancements:', err);
-      setError('Erreur lors du chargement du registre des ordonnancements.');
+      if (requestId === fetchRequestRef.current) setError('Erreur lors du chargement du registre des ordonnancements.');
     } finally {
-      setLoading(false);
+      if (requestId === fetchRequestRef.current) setLoading(false);
     }
   };
 
@@ -371,12 +382,8 @@ export default function RegistreOrdonnancements() {
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800 tracking-tight">
                   Registre des ordonnancements
                 </h1>
-                <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-xs font-bold rounded-full">
-                  {filteredRows.length} ligne(s)
-                </span>
               </div>
               <p className="text-slate-500 text-sm mt-0.5 font-medium">
-                Suivi officiel des ordres de paiement (OP), imputations et états des créances.
               </p>
             </div>
           </div>
@@ -397,16 +404,16 @@ export default function RegistreOrdonnancements() {
               className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md hover:shadow-lg transition transform active:scale-98 cursor-pointer"
             >
               <Plus size={18} />
-              + Nouvel ordonnancement
+              Nouvel ordonnancement
             </button>
           </div>
         </div>
 
         {/* PROCEDURE SELECTOR TABS (Appels d'offres / Bons de commande / Conventions / Toutes) */}
-        <div className="flex flex-wrap items-center gap-2 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
-          <button
+        {!isProcedureScoped && <div className="flex flex-wrap items-center gap-2 p-1.5 bg-white rounded-2xl border border-slate-200 shadow-xs">
+          {!isProcedureScoped && <button
             type="button"
-            onClick={() => setProcedureFilter('TOUS')}
+            onClick={() => changeProcedureFilter('TOUS')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               procedureFilter === 'TOUS'
                 ? 'bg-[#101B2D] text-white shadow-xs'
@@ -414,11 +421,11 @@ export default function RegistreOrdonnancements() {
             }`}
           >
             <span>Toutes les procédures</span>
-          </button>
+          </button>}
 
-          <button
+          {(!isProcedureScoped || procedureFilter === 'Marché') && <button
             type="button"
-            onClick={() => setProcedureFilter('Marché')}
+            onClick={() => changeProcedureFilter('Marché')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               procedureFilter === 'Marché'
                 ? 'bg-blue-600 text-white shadow-xs'
@@ -427,11 +434,11 @@ export default function RegistreOrdonnancements() {
           >
             <FileText size={15} />
             <span>Appels d’offres (Marchés)</span>
-          </button>
+          </button>}
 
-          <button
+          {(!isProcedureScoped || procedureFilter === 'Bon de commande') && <button
             type="button"
-            onClick={() => setProcedureFilter('Bon de commande')}
+            onClick={() => changeProcedureFilter('Bon de commande')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               procedureFilter === 'Bon de commande'
                 ? 'bg-[#087F5B] text-white shadow-xs'
@@ -440,11 +447,11 @@ export default function RegistreOrdonnancements() {
           >
             <Receipt size={15} />
             <span>Bons de commande</span>
-          </button>
+          </button>}
 
-          <button
+          {(!isProcedureScoped || procedureFilter === 'Convention') && <button
             type="button"
-            onClick={() => setProcedureFilter('Convention')}
+            onClick={() => changeProcedureFilter('Convention')}
             className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
               procedureFilter === 'Convention'
                 ? 'bg-emerald-700 text-white shadow-xs'
@@ -453,8 +460,8 @@ export default function RegistreOrdonnancements() {
           >
             <Handshake size={15} />
             <span>Conventions</span>
-          </button>
-        </div>
+          </button>}
+        </div>}
 
 
 
@@ -525,11 +532,11 @@ export default function RegistreOrdonnancements() {
         {/* Extended Filter Bar */}
         {showFilters && (
           <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs animate-in fade-in duration-150">
-            <div>
+            {!isProcedureScoped && <div>
               <label className="block text-slate-600 font-bold mb-1">Procédure</label>
               <select
                 value={procedureFilter}
-                onChange={(e) => setProcedureFilter(e.target.value)}
+                onChange={(e) => changeProcedureFilter(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="TOUS">Toutes les procédures</option>
@@ -537,12 +544,12 @@ export default function RegistreOrdonnancements() {
                 <option value="Bon de commande">Bon de commande</option>
                 <option value="Convention">Convention</option>
               </select>
-            </div>
+            </div>}
             <div className="flex items-end">
               <button
                 onClick={() => {
                   setStatutFilter('TOUS');
-                  setProcedureFilter('TOUS');
+                  changeProcedureFilter('TOUS');
                   setSearchTerm('');
                 }}
                 className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl text-xs transition"

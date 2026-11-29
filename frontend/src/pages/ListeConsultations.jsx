@@ -21,6 +21,7 @@ const ListeConsultations = () => {
 
   const rawProcedure = searchParams.get('procedure') || searchParams.get('type') || 'aoo';
   const [activeFilter, setActiveFilter] = useState(() => normalizeFilter(rawProcedure));
+  const isProcedureScoped = (searchParams.has('procedure') || searchParams.has('type')) && normalizeFilter(rawProcedure) !== 'all';
   const [searchTerm, setSearchTerm] = useState('');
 
   const [consultations, setConsultations] = useState([]);
@@ -322,7 +323,7 @@ const ListeConsultations = () => {
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-500">
                 {activeFilter === 'aoo'
-                  ? "Registre des consultations relatives aux Appels d'offres (Marchés publics)."
+                  ? ""
                   : activeFilter === 'bc'
                   ? "Registre des consultations pour Bons de commande."
                   : activeFilter === 'convention'
@@ -362,7 +363,7 @@ const ListeConsultations = () => {
         </div>
 
         {/* Onglets de filtrage par procédure & Barre de recherche */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-xs">
+        {!isProcedureScoped && <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-2.5 sm:p-3 rounded-2xl border border-slate-200 shadow-xs">
           <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <button
               onClick={() => handleFilterChange('aoo')}
@@ -439,7 +440,7 @@ const ListeConsultations = () => {
               className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#087F5B]/30 focus:border-[#087F5B] transition"
             />
           </div>
-        </div>
+        </div>}
 
         {/* Table view */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, CalendarDays, Search, X, SlidersHorizontal, RotateCcw } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, CalendarDays, Search, X, SlidersHorizontal, RotateCcw, FileSpreadsheet, Eye, Edit3 } from 'lucide-react';
 import api from '../../api/axios';
+import WorkflowDraftResumePanel from '../WorkflowDraftResumePanel';
+import { exportRegistreConsultationsExcel } from '../../utils/exportRegistreExcel';
 
 const configs = {
   aoo: { title: "Suivi des appels d'offres", endpoint: '/aoos', key: 'aoo', ref: ['num_aoo', 'reference'], object: 'objet', amount: ['budget', 'prix_reference'], date: ['date_preparation', 'created_at'], phase: ['statut', 'etat_avancement'], details: ['reference', 'mode_passation', 'date_preparation', 'date_publication_fr', 'date_publication_ar', 'date_publication_portail', 'date_ouverture', 'heure_ouverture', 'budget', 'prix_reference', 'nombre_lots', 'numero_engagement', 'date_engagement'] },
@@ -14,8 +16,10 @@ const labelize = (s) => String(s || '').replaceAll('_', ' ');
 const date = (v) => v ? new Date(v).toLocaleDateString('fr-FR') : '—';
 const money = (v) => v === null || v === undefined || v === '' ? '—' : `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(Number(v))} DH`;
 const yearOf = (item) => item?.annee || item?.exercice_budgetaire || (item?.date_preparation ? String(item.date_preparation).slice(0, 4) : item?.date_consultation ? String(item.date_consultation).slice(0, 4) : '');
+const statusOf = (item) => item?.statut_dossier || item?.statut || item?.etat_avancement || '';
 
 export default function EngagementDashboard({ type, embedded = false, itemsData }) {
+  const navigate = useNavigate();
   const config = configs[type] || configs.aoo;
   const [items, setItems] = useState(() => Array.isArray(itemsData) ? itemsData : []);
   const [loading, setLoading] = useState(() => !Array.isArray(itemsData));
@@ -26,6 +30,7 @@ export default function EngagementDashboard({ type, embedded = false, itemsData 
   const [yearFilter, setYearFilter] = useState('');
   const [selected, setSelected] = useState(null);
   const [page, setPage] = useState(0);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     if (Array.isArray(itemsData)) {
@@ -54,18 +59,38 @@ export default function EngagementDashboard({ type, embedded = false, itemsData 
     return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'fr'));
   }, [items, config]);
   const years = useMemo(() => [...new Set(items.map(yearOf).filter(Boolean).map(String))].sort((a, b) => b.localeCompare(a)), [items]);
-  const statuses = useMemo(() => [...new Set(items.map((item) => item.statut).filter((status) => status !== null && status !== undefined && String(status).trim() !== '').map(String))].sort((a, b) => a.localeCompare(b, 'fr')), [items]);
+  const statuses = useMemo(() => [...new Set(items.map(statusOf).filter(Boolean).map(String))].sort((a, b) => a.localeCompare(b, 'fr')), [items]);
   const shown = useMemo(() => items.filter((item) => {
     const needle = search.trim().toLocaleLowerCase('fr');
     const matchesText = !needle || [value(item, config.ref), item[config.object], value(item, config.phase)]
       .some((v) => String(v || '').toLocaleLowerCase('fr').includes(needle));
-    return matchesText && (!phaseFilter || String(value(item, config.phase) || '') === phaseFilter) && (!statusFilter || String(item.statut || '') === statusFilter) && (!yearFilter || String(yearOf(item)) === yearFilter);
+    return matchesText && (!phaseFilter || String(value(item, config.phase) || '') === phaseFilter) && (!statusFilter || String(statusOf(item)) === statusFilter) && (!yearFilter || String(yearOf(item)) === yearFilter);
   }), [items, search, phaseFilter, statusFilter, yearFilter, config]);
   const pageSize = 10;
   const visibleRows = type === 'aoo' ? shown.slice(page * pageSize, (page + 1) * pageSize) : shown;
   const pageCount = Math.max(1, Math.ceil(shown.length / pageSize));
   const clearFilters = () => { setSearch(''); setPhaseFilter(''); setStatusFilter(''); setYearFilter(''); setPage(0); };
   useEffect(() => { setPage(0); }, [search, phaseFilter, statusFilter, yearFilter]);
+  const getItemRoute = (item) => type === 'aoo'
+    ? `/aoos/${item.id}`
+    : `${type === 'convention' ? '/convention' : '/bons-commande'}?consultation_id=${item.id}&phase=consultation`;
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const rows = shown.map((item) => ({
+        reference: value(item, config.ref) || '-',
+        annee: yearOf(item) || '-',
+        objet: item[config.object] || '-',
+        mode_engagement: type === 'aoo' ? "Appel d'offres" : type === 'bc' ? 'Bon de commande' : (item.mode_engagement || 'Convention'),
+        budget_ttc: Number(itemAmount(item, config)) || 0,
+        statut: value(item, config.phase) || item.statut || '-',
+      }));
+      const procedure = type === 'aoo' ? 'Appels_Offres' : type === 'bc' ? 'Bons_Commande' : 'Conventions';
+      await exportRegistreConsultationsExcel({ procedure, exercice: yearFilter || 'TOUS', search: search.trim(), rows });
+    } finally {
+      setExporting(false);
+    }
+  };
   const detailEntries = selected ? [
     ...config.details.map((key) => [key, selected[key]]),
     ...(selected.budget ? Object.entries(selected.budget).filter(([key]) => ['montant_estimatif_ht', 'montant_ttc', 'exercice_budgetaire', 'code_imputation'].includes(key)).map(([key, v]) => [`Budget · ${key}`, v]) : []),
@@ -77,24 +102,37 @@ export default function EngagementDashboard({ type, embedded = false, itemsData 
   return <main className={`${embedded ? 'min-h-0 bg-transparent px-0 py-0' : 'min-h-screen bg-slate-50 px-4 py-6 sm:px-8'} text-slate-900`}>
     <div className={embedded && type === 'aoo' ? 'w-full max-w-none' : 'mx-auto max-w-7xl'}>
       {!embedded && <Link to="/dashboard" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-blue-700"><ArrowLeft size={16} /> Tableau de bord</Link>}
-      <header className={`${type === 'aoo' ? `${embedded ? 'mt-0' : 'mt-4'} flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3` : `${embedded ? 'mt-0' : 'mt-5'} flex flex-wrap items-end justify-between gap-4`}`}><div><p className={`${type === 'aoo' ? 'text-[10px] font-bold uppercase tracking-[.16em] text-blue-700' : 'text-xs font-bold uppercase tracking-[.18em] text-blue-700'}`}>Pilotage opérationnel</p><h1 className={`${type === 'aoo' ? 'mt-1 text-xl font-bold sm:text-2xl' : 'mt-2 text-2xl font-bold sm:text-3xl'}`}>{type === 'aoo' ? "Appels d'offres" : config.title}</h1><p className={`${type === 'aoo' ? 'mt-0.5 text-xs text-slate-500' : 'mt-2 text-sm text-slate-500'}`}>{type === 'aoo' ? 'Suivi et pilotage des appels d’offres' : 'Phases et statuts issus des dossiers enregistrés.'}</p></div><span className={`${type === 'aoo' ? 'rounded-lg px-3 py-1.5 text-xs' : 'rounded-xl px-4 py-2 text-sm'} border border-slate-200 bg-white font-medium text-slate-500`}>Source : API {config.endpoint.split('?')[0]}</span></header>
+      <header className={`${embedded ? 'mt-0' : 'mt-4'} flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-3`}>
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[.16em] text-blue-700">Pilotage opérationnel</p>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold sm:text-2xl">{type === 'aoo' ? "Appels d'offres" : config.title}</h1>
+            <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-bold text-blue-800">{shown.length} dossier(s)</span>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500">{type === 'aoo' ? 'Suivi et pilotage des appels d’offres' : 'Suivi des dossiers en cours.'}</p>
+        </div>
+        <button type="button" onClick={handleExport} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-emerald-800 disabled:opacity-60 sm:text-sm">
+          <FileSpreadsheet size={17} /> {exporting ? 'Génération…' : 'Télécharger Excel'}
+        </button>
+      </header>
+
+      {!embedded && <WorkflowDraftResumePanel type={type} existingItems={items} />}
 
       {error && <div role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
-      {type === 'aoo' && <section className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+      <section className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
         <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500"><CalendarDays size={15} className="text-blue-600" /><span className="text-[11px] font-semibold">Exercice</span><select value={yearFilter} onChange={(e) => { setYearFilter(e.target.value); setPage(0); }} className="max-w-32 bg-transparent text-xs font-semibold text-slate-800 outline-none"><option value="">Tous</option>{years.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
         <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500"><SlidersHorizontal size={14} /><span className="text-[11px] font-semibold">Phase</span><select value={phaseFilter} onChange={(e) => { setPhaseFilter(e.target.value); setPage(0); }} className="max-w-40 bg-transparent text-xs font-semibold text-slate-800 outline-none"><option value="">Toutes</option>{phases.map(({ name }) => <option key={name} value={name}>{labelize(name)}</option>)}</select></label>
         <label className="flex items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500"><span className="text-[11px] font-semibold">Statut</span><select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }} className="max-w-40 bg-transparent text-xs font-semibold text-slate-800 outline-none"><option value="">Tous</option>{statuses.map((status) => <option key={status} value={status}>{labelize(status)}</option>)}</select></label>
         <label className="flex min-w-40 flex-1 items-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-slate-500"><Search size={15} /><input value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} placeholder="Référence ou objet" className="min-w-0 flex-1 bg-transparent text-xs outline-none" /></label>
         <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"><RotateCcw size={13} /> Réinitialiser</button>
-      </section>}
+      </section>
 
       <section className={`${type === 'aoo' ? 'mt-3 rounded-xl' : 'mt-6 rounded-2xl'} overflow-hidden border border-slate-200 bg-white shadow-sm`}>
-        <div className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 ${type === 'aoo' ? 'bg-gradient-to-r from-white to-emerald-50/60 px-3 py-2.5' : 'bg-gradient-to-r from-white to-emerald-50/60 p-5'}`}>
-          <div><h2 className="text-sm font-bold text-slate-900">{type === 'aoo' ? 'Suivi des appels d’offres' : 'Suivi individuel'}</h2><p className="mt-0.5 text-[11px] text-slate-500">{shown.length} dossier(s) affiché(s) sur {items.length}</p></div>
-          {type !== 'aoo' && <div className="flex flex-wrap gap-2"><label className="flex items-center gap-2 rounded-lg border border-slate-200 px-3"><Search size={15} className="text-slate-400" /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Référence ou objet" className="w-44 py-2 text-sm outline-none" /></label><select value={yearFilter} onChange={(e) => setYearFilter(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="">Toutes les années</option>{years.map((year) => <option key={year} value={year}>{year}</option>)}</select><select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm"><option value="">Toutes les phases</option>{phases.map(({ name }) => <option key={name} value={name}>{labelize(name)}</option>)}</select></div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-white to-emerald-50/60 px-4 py-3">
+          <div><h2 className="text-sm font-bold text-slate-900">{config.title}</h2><p className="mt-0.5 text-[11px] text-slate-500">{shown.length} dossier(s) affiché(s) sur {items.length}</p></div>
         </div>
-        <div className="overflow-x-auto"><table className={`w-full text-left ${type === 'aoo' ? 'min-w-[900px] text-xs' : 'min-w-[950px] text-sm'}`}><thead className={`border-b border-emerald-100 bg-[#eef7f3] font-bold text-emerald-900 ${type === 'aoo' ? 'text-[10px] uppercase tracking-wider' : 'text-xs uppercase tracking-wide'}`}><tr>{['Référence', 'Objet', ...(type === 'bc' || type === 'convention' ? ['Fournisseur / partenaire'] : []), 'Montant', 'Date', 'Phase actuelle', ...(type === 'aoo' ? ['Statut'] : []), ...(type === 'aoo' ? ['Action'] : [''])].map((h, index) => <th key={`${h}-${index}`} className={`${type === 'aoo' ? 'px-3 py-2' : 'px-5 py-3'} ${h === 'Montant' ? 'text-right' : ''}`}>{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{visibleRows.map((item) => <tr key={item.id} className={`group transition-colors ${type === 'aoo' ? 'odd:bg-white even:bg-slate-50/40 hover:bg-emerald-50' : 'hover:bg-slate-50'}`}><td className={`${type === 'aoo' ? 'px-3 py-2' : 'px-5 py-4'} whitespace-nowrap font-mono font-semibold text-blue-800`}>{value(item, config.ref) || '—'}</td><td className={`${type === 'aoo' ? 'max-w-[260px] px-3 py-2' : 'max-w-sm px-5 py-4'} truncate text-slate-800`} title={item[config.object]}>{item[config.object] || '—'}</td>{(type === 'bc' || type === 'convention') && <td className="px-5 py-4 text-slate-700">{item.fournisseur?.raison_sociale || item.fournisseur?.nom || '—'}</td>}<td className={`${type === 'aoo' ? 'px-3 py-2 text-right' : 'px-5 py-4 text-right'} whitespace-nowrap font-semibold tabular-nums text-slate-800`}>{money(itemAmount(item, config))}</td><td className={`${type === 'aoo' ? 'px-3 py-2' : 'px-5 py-4'} whitespace-nowrap text-slate-600`}>{date(value(item, config.date))}</td><td className={`${type === 'aoo' ? 'px-3 py-2' : 'px-5 py-4'}`}><span className={`${type === 'aoo' ? 'max-w-48 px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-xs'} inline-flex truncate rounded-full border border-blue-100 bg-blue-50 font-semibold text-blue-700`} title={labelize(value(item, config.phase))}>{labelize(value(item, config.phase)) || 'Non renseigné'}</span></td>{type === 'aoo' && <td className="px-3 py-2"><span className="inline-flex max-w-40 truncate rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600" title={item.statut || ''}>{item.statut || '—'}</span></td>}<td className={`${type === 'aoo' ? 'px-3 py-2' : 'px-5 py-4'} whitespace-nowrap`}><button onClick={() => setSelected(item)} className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 shadow-sm transition hover:bg-emerald-700 hover:text-white">Détails <ArrowUpRight size={13} /></button></td></tr>)}{!loading && !shown.length && <tr><td colSpan={type === 'aoo' ? 7 : 7} className="px-4 py-8 text-center text-slate-500">Aucun dossier ne correspond aux filtres.</td></tr>}</tbody></table></div>
-        {type === 'aoo' && shown.length > pageSize && <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2"><span className="text-[11px] text-slate-500">Page {page + 1} sur {pageCount}</span><div className="flex gap-1"><button type="button" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold disabled:opacity-40">Précédent</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold disabled:opacity-40">Suivant</button></div></div>}
+        <div className="overflow-x-auto"><table className="w-full min-w-[1000px] text-left text-xs"><thead className="border-b-2 border-emerald-600 bg-[#101b2d] text-[10px] font-bold uppercase tracking-wider text-white"><tr>{['Réf. consultation', 'Année', 'Objet', "Mode d’engagement", 'Budget TTC', 'Statut', 'Actions'].map((h) => <th key={h} className={`px-4 py-3 ${h === 'Budget TTC' ? 'text-right' : ''}`}>{h}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{visibleRows.map((item) => <tr key={item.id} className="transition-colors odd:bg-white even:bg-slate-50/40 hover:bg-emerald-50/70"><td className="whitespace-nowrap px-4 py-4 font-mono text-xs font-bold text-slate-900">{value(item, config.ref) || '—'}</td><td className="px-4 py-4 text-slate-600">{yearOf(item) || '—'}</td><td className="max-w-[420px] px-4 py-4 font-medium text-slate-800" title={item[config.object]}><span className="line-clamp-2">{item[config.object] || '—'}</span></td><td className="px-4 py-4"><span className="inline-flex whitespace-nowrap rounded-full border border-violet-200 bg-violet-50 px-2.5 py-1 text-[10px] font-bold uppercase text-violet-700">{type === 'aoo' ? "Appel d’offres" : type === 'bc' ? 'Bon de commande' : labelize(item.mode_engagement || 'Convention')}</span></td><td className="whitespace-nowrap px-4 py-4 text-right font-mono font-bold tabular-nums text-slate-900">{money(itemAmount(item, config))}</td><td className="px-4 py-4"><span className="inline-flex max-w-48 truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-semibold uppercase text-slate-700" title={labelize(statusOf(item))}>{labelize(statusOf(item)) || '—'}</span></td><td className="whitespace-nowrap px-4 py-4"><div className="flex items-center gap-2"><button type="button" title="Voir les détails" aria-label="Voir les détails" onClick={() => setSelected(item)} className="rounded-lg bg-emerald-50 p-2 text-emerald-700 hover:bg-emerald-100"><Eye size={15} /></button><button type="button" title="Ouvrir le dossier" aria-label="Ouvrir le dossier" onClick={() => navigate(getItemRoute(item))} className="rounded-lg bg-amber-50 p-2 text-amber-700 hover:bg-amber-100"><Edit3 size={15} /></button></div></td></tr>)}{!loading && !shown.length && <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">Aucun dossier ne correspond aux filtres.</td></tr>}</tbody></table></div>
+        {shown.length > pageSize && <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3"><span className="text-[11px] text-slate-500">Page {page + 1} sur {pageCount}</span><div className="flex gap-1"><button type="button" onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold disabled:opacity-40">Précédent</button><button type="button" onClick={() => setPage(Math.min(pageCount - 1, page + 1))} disabled={page >= pageCount - 1} className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-semibold disabled:opacity-40">Suivant</button></div></div>}
       </section>
     </div>
     {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4" onClick={() => setSelected(null)}><section role="dialog" aria-modal="true" className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}><header className="flex items-start justify-between border-b border-slate-100 p-5"><div><p className="text-xs font-bold uppercase tracking-wider text-blue-700">Détail du dossier</p><h2 className="mt-1 text-xl font-bold">{value(selected, config.ref) || '—'}</h2><p className="mt-1 text-sm text-slate-500">{selected[config.object] || '—'}</p></div><button onClick={() => setSelected(null)} aria-label="Fermer" className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X size={18} /></button></header><div className="grid gap-3 p-5 sm:grid-cols-2">{detailEntries.map(([key, entryValue]) => <div key={key} className="rounded-lg bg-slate-50 p-3"><p className="text-xs font-medium text-slate-500">{labelize(key)}</p><p className="mt-1 break-words text-sm font-semibold">{String(key).startsWith('date_') ? date(entryValue) : String(key).toLowerCase().includes('montant') || ['budget', 'prix_reference'].includes(key) ? money(entryValue) : String(entryValue)}</p></div>)}</div><footer className="flex items-center justify-between border-t border-slate-100 p-5 text-xs text-slate-400"><span><CalendarDays size={14} className="mr-1 inline" />Mis à jour : {date(selected.updated_at)}</span><span>ID {selected.id}</span></footer></section></div>}

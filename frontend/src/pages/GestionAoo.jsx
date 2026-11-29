@@ -90,6 +90,9 @@ const GestionAoo = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState('preparation');
+  const resumeDraftRequested = new URLSearchParams(window.location.search).get('resumeDraft') === '1';
+  const [draftRestoreReady, setDraftRestoreReady] = useState(!resumeDraftRequested);
+  const [draftCompleted, setDraftCompleted] = useState(false);
 
   const wizardStepOrder = ['preparation', 'commission'];
   const wizardNextLabels = {
@@ -297,6 +300,38 @@ const GestionAoo = () => {
 
     loadData();
   }, [id, location.search, location.state]);
+
+  useEffect(() => {
+    if (!resumeDraftRequested || (id && id !== 'nouveau')) return;
+    let active = true;
+    api.get('/workflow-drafts/appel_offres')
+      .then(({ data: draft }) => {
+        if (!active || !draft?.data?.formData) return;
+        setFormData(draft.data.formData);
+        setActiveTab(draft.data.activeTab || draft.phase || 'preparation');
+        if (draft.data.attributions) setAttributions(draft.data.attributions);
+        if (draft.data.lotDecisionsState) setLotDecisionsState(draft.data.lotDecisionsState);
+        if (Number.isInteger(draft.data.activePreparationLotTab)) setActivePreparationLotTab(draft.data.activePreparationLotTab);
+      })
+      .catch(() => {})
+      .finally(() => { if (active) setDraftRestoreReady(true); });
+    return () => { active = false; };
+  }, [resumeDraftRequested, id]);
+
+  useEffect(() => {
+    if (!draftRestoreReady || draftCompleted) return undefined;
+    const hasWork = Boolean(formData.objet || formData.num_aoo || formData.objet_ar || formData.concurrents?.length || formData.lots_details?.some(lot => lot.objet_lot || lot.items?.some(item => item.designation)));
+    if (!hasWork) return undefined;
+    const timer = window.setTimeout(() => {
+      api.put('/workflow-drafts/appel_offres', {
+        entity_id: id && id !== 'nouveau' ? String(id) : (formData.id ? String(formData.id) : null),
+        phase: activeTab,
+        reference: formData.num_aoo || formData.objet || 'Nouvel appel d’offres',
+        data: { formData, activeTab, attributions, lotDecisionsState, activePreparationLotTab },
+      }).catch((error) => console.warn('Sauvegarde du brouillon impossible.', error));
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [draftRestoreReady, draftCompleted, id, formData, activeTab, attributions, lotDecisionsState, activePreparationLotTab]);
 
   useEffect(() => {
     if (activeTab !== 'analyse' || fournisseurs.length === 0) return;
@@ -589,6 +624,20 @@ const GestionAoo = () => {
         sanitizedData.mode_passation = "D’APPEL D’OFFRES OUVERT SIMPLIFIÉ SUR OFFRES DE PRIX";
       }
 
+      let resumedDraft = null;
+      if (resumeDraftRequested) {
+        try {
+          const draftResponse = await api.get('/workflow-drafts/appel_offres');
+          const draft = draftResponse.data;
+          if (String(draft?.entity_id) === String(id) && draft?.data?.formData) {
+            resumedDraft = draft.data;
+            Object.assign(sanitizedData, draft.data.formData);
+          }
+        } catch {
+          // Continue with the server-saved dossier if a draft is unavailable.
+        }
+      }
+
       const cascaded = applyEstimationCascade(sanitizedData.lots_details, sanitizedData.nombre_lots);
       sanitizedData.lots_details = cascaded.lots_details;
       sanitizedData.budget = cascaded.budget || sanitizedData.budget || '';
@@ -617,10 +666,17 @@ const GestionAoo = () => {
         }
       });
       setAttributions(existingAttributions);
+      if (resumedDraft) {
+        setActiveTab(resumedDraft.activeTab || 'preparation');
+        if (resumedDraft.attributions) setAttributions(resumedDraft.attributions);
+        if (resumedDraft.lotDecisionsState) setLotDecisionsState(resumedDraft.lotDecisionsState);
+        if (Number.isInteger(resumedDraft.activePreparationLotTab)) setActivePreparationLotTab(resumedDraft.activePreparationLotTab);
+      }
     } catch (err) {
       setErrorMessage('Erreur lors du chargement de l\'AOO.');
     } finally {
       setLoading(false);
+      if (resumeDraftRequested) setDraftRestoreReady(true);
     }
   };
 
@@ -1299,11 +1355,20 @@ const GestionAoo = () => {
       }
 
       const response = await api.post('/aoos', payload);
+      const createdAooId = response.data?.data?.id || response.data?.id;
+      if (createdAooId) {
+        setFormData(prev => ({ ...prev, id: createdAooId }));
+        await api.put('/workflow-drafts/appel_offres', {
+          entity_id: String(createdAooId), phase: activeTab,
+          reference: formData.num_aoo || formData.objet,
+          data: { formData: { ...formData, id: createdAooId }, activeTab, attributions, lotDecisionsState, activePreparationLotTab },
+        }).catch(() => {});
+      }
       setSuccessMessage('Estimation enregistrée avec succès.');
 
       if (!id || id === 'nouveau') {
         setTimeout(() => {
-          navigate(`/aoos/${response.data.data.id}`);
+          navigate(`/aoos/${createdAooId || response.data.data.id}`);
         }, 1500);
       } else {
         fetchDossier();
@@ -1671,15 +1736,21 @@ const GestionAoo = () => {
 
   const cloturerAoo = async () => {
     if (!id || id === 'nouveau') return;
+    setDraftCompleted(true);
     setSaving(true);
     try {
       const response = await api.post(`/aoos/${id}/cloturer`);
+      await api.put('/workflow-drafts/appel_offres', {
+        entity_id: String(id), phase: activeTab, reference: formData.num_aoo,
+        status: 'completed', data: { formData, activeTab, attributions, lotDecisionsState, activePreparationLotTab },
+      }).catch(() => {});
       setSuccessMessage('AOO clôturé avec succès. Redirection vers les marchés...');
       const marcheId = response.data.marche_id;
       setTimeout(() => {
         navigate('/engagements');
       }, 1500);
     } catch (err) {
+      setDraftCompleted(false);
       const firstErr = Object.values(err.response?.data?.errors || {}).flat().find(Boolean);
       setErrorMessage(firstErr || err.response?.data?.error || err.response?.data?.message || "Erreur lors de la clôture de l'AOO.");
     } finally {
